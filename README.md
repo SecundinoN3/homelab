@@ -10,7 +10,7 @@ flowchart LR
     subgraph host["&nbsp;Proxmox VE&nbsp;"]
         subgraph k3s[k3s cluster]
             cp1["&nbsp;cp1 (wol)&nbsp;"]
-            w1["&nbsp;worker1 (minecraft)&nbsp;"]
+            w1["&nbsp;worker1 (mc)&nbsp;"]
             w2["&nbsp;worker2&nbsp;"]
         end
     end
