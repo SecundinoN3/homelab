@@ -1,0 +1,8 @@
+wol/wol.yaml
+.env
+*.key
+*.pem
+*kubeconfig*
+wol/wol
+*.exe
+*.tar
