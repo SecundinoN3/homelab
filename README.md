@@ -6,18 +6,18 @@ A three-node k3s cluster on one small PC, and the software I write to run on it.
 
 ```mermaid
 flowchart LR
-    phone[Phone on home Wi-Fi]
-    subgraph host[Dell OptiPlex 7070 Micro, Proxmox VE]
+    phone["&nbsp;Phone&nbsp;"]
+    subgraph host["&nbsp;Proxmox VE&nbsp;"]
         subgraph k3s[k3s cluster]
-            cp1[cp1: control plane, wol app]
+            cp1["&nbsp;cp1 (wol)&nbsp;"]
             w1[worker 1]
             w2[worker 2]
         end
     end
-    pc[Windows PC, wol agent]
-    phone -->|password, port 30099| cp1
-    cp1 -->|magic packet, UDP broadcast| pc
-    cp1 -->|shutdown request with token| pc
+    pc["&nbsp;Windows PC&nbsp;"]
+    phone -->|"&nbsp;press button&nbsp;"| cp1
+    cp1 -->|"&nbsp;wake&nbsp;"| pc
+    cp1 -->|"&nbsp;shut down&nbsp;"| pc
 ```
 
 | Part | What I use |
