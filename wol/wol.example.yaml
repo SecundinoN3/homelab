@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wol
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: wol
+  template:
+    metadata:
+      labels:
+        app: wol
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: cp1
+      hostNetwork: true
+      automountServiceAccountToken: false
+      containers:
+        - name: wol
+          image: docker.io/library/wol:0.3.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - -listen=:8099
+            - -addr=YOUR_BROADCAST_ADDRESS:9
+            - -agent-url=http://YOUR_PC_IP:8098
+            - "YOUR_PC_MAC"
+          env:
+            - name: WOL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wol
+                  key: password
+            - name: WOL_AGENT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: wol
+                  key: agent-token
+          ports:
+            - name: http
+              containerPort: 8099
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wol
+spec:
+  type: NodePort
+  selector:
+    app: wol
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 30099
