@@ -1,6 +1,6 @@
 # Homelab
 
-A three-node k3s cluster on one small PC, and the software I write to run on it.
+A three-node k3s cluster on one small PC, and the things I build and run on it.
 
 ## Setup
 
@@ -10,12 +10,14 @@ flowchart LR
     subgraph host["&nbsp;Proxmox VE&nbsp;"]
         subgraph k3s[k3s cluster]
             cp1["&nbsp;cp1 (wol)&nbsp;"]
-            w1[worker 1]
-            w2[worker 2]
+            w1["&nbsp;worker1 (minecraft)&nbsp;"]
+            w2["&nbsp;worker2&nbsp;"]
         end
     end
     pc["&nbsp;Windows PC&nbsp;"]
+    players["&nbsp;Players&nbsp;"]
     phone -->|"&nbsp;press button&nbsp;"| cp1
+    players -->|"&nbsp;port 25565&nbsp;"| w1
     cp1 -->|"&nbsp;wake&nbsp;"| pc
     cp1 -->|"&nbsp;shut down&nbsp;"| pc
 ```
@@ -76,3 +78,35 @@ kubectl apply -f wol.yaml
 ```
 
 The buttons are then at `http://<cp1 IP>:30099`.
+
+### [minecraft](minecraft): a game server with daily backups
+
+A vanilla Minecraft server for a few players, using the [itzg/minecraft-server](https://github.com/itzg/docker-minecraft-server) image.
+
+**Design choices**
+
+- **One copy, never two.** Two servers writing to the same world could corrupt it, so there is one replica and the `Recreate` strategy stops the old pod before starting a new one.
+- **The world outlives the pod.** It is stored on a persistent volume, so restarts and upgrades keep it.
+- **Backups run beside the server.** A second container in the pod backs up the world every 24 hours and deletes backups older than 7 days. It can read the world but not change it.
+- **Time to start and stop.** A startup probe allows up to 10 minutes to boot before the liveness probe takes over. The server gets 90 seconds to save before it is stopped.
+- **Memory with headroom.** Java gets 4 GB and the container limit is 5 GB, because Java also uses memory outside its heap.
+
+**Known limits**
+
+- The world and its backups are on the same physical SSD. A dead drive would lose both, so the next step is copying backups to another machine.
+- The volumes are local to `worker1`, so the server can't move to another node.
+- The backup image uses the `latest` tag instead of a pinned version.
+
+**Deploy it**
+
+```
+kubectl create namespace minecraft
+kubectl create secret generic rcon -n minecraft --from-literal=password='...'
+kubectl apply -f minecraft/minecraft.yaml
+```
+
+The whitelist is on, so each player has to be added:
+
+```
+kubectl exec -n minecraft deploy/minecraft -c minecraft -- rcon-cli whitelist add <player>
+```
