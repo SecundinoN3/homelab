@@ -1,0 +1,97 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gamewatch
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: reviews
+  namespace: gamewatch
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gamewatch
+  namespace: gamewatch
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: gamewatch
+  template:
+    metadata:
+      labels:
+        app: gamewatch
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: cp1
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+      containers:
+        - name: gamewatch
+          image: docker.io/library/gamewatch:0.1.0
+          imagePullPolicy: Never
+          args:
+            - -user=YOUR_CHESS_USERNAME
+            - -mc=doorman.minecraft:25565
+            - -listen=:8090
+            - -engine=/usr/games/stockfish
+            - -store=/data/games.json
+            - -workers=1
+          env:
+            - name: TZ
+              value: America/Chicago
+          ports:
+            - name: http
+              containerPort: 8090
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: reviews
+              mountPath: /data
+      volumes:
+        - name: reviews
+          persistentVolumeClaim:
+            claimName: reviews
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gamewatch
+  namespace: gamewatch
+spec:
+  type: LoadBalancer
+  selector:
+    app: gamewatch
+  ports:
+    - name: http
+      port: 8090
+      targetPort: http
