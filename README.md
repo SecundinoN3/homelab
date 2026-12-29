@@ -7,19 +7,22 @@ A three-node k3s cluster on one small PC, and the things I build and run on it.
 ```mermaid
 flowchart LR
     phone["&nbsp;Phone&nbsp;"]
+    players["&nbsp;Players&nbsp;"]
     subgraph host["&nbsp;Proxmox VE&nbsp;"]
         subgraph k3s[k3s cluster]
-            cp1["&nbsp;cp1 (wol)&nbsp;"]
-            w1["&nbsp;worker1 (mc)&nbsp;"]
-            w2["&nbsp;worker2&nbsp;"]
+            gamewatch["&nbsp;gamewatch&nbsp;"]
+            wol["&nbsp;wol&nbsp;"]
+            doorman["&nbsp;doorman&nbsp;"]
+            minecraft["&nbsp;minecraft&nbsp;"]
         end
     end
     pc["&nbsp;Windows PC&nbsp;"]
-    players["&nbsp;Players&nbsp;"]
-    phone -->|"&nbsp;press button&nbsp;"| cp1
-    players -->|"&nbsp;port 25565&nbsp;"| w1
-    cp1 -->|"&nbsp;wake&nbsp;"| pc
-    cp1 -->|"&nbsp;shut down&nbsp;"| pc
+    phone --> gamewatch
+    phone --> wol
+    players --> doorman
+    gamewatch --> doorman
+    doorman --> minecraft
+    wol --> pc
 ```
 
 | Part | What I use |
@@ -29,6 +32,89 @@ flowchart LR
 | Cluster | k3s on 3 VMs: 1 control plane, 2 workers |
 
 ## Projects
+
+| Project | What it does |
+|---|---|
+| [doorman](doorman) | Puts the Minecraft server to sleep when nobody is on, and wakes it when someone joins |
+| [gamewatch](gamewatch) | Shows who is on Minecraft and reviews my chess games with Stockfish |
+| [wol](wol) | Turns my PC on and off from my phone |
+| [minecraft](minecraft) | The Minecraft server and its backups |
+
+### [doorman](doorman): a Minecraft server that sleeps
+
+The Minecraft server reserves about 4.6 GB of the 16 GB in this PC, even when nobody is playing. Doorman is a small Go proxy that sits in front of it, reserves 16 MB, and turns it on only when it is needed.
+
+1. A player joins while the server is asleep.
+2. Doorman reads their name from the Minecraft login, asks Kubernetes for one replica, and tells the player to come back in about a minute.
+3. Once the server is up, doorman passes traffic straight through.
+4. After 15 minutes with nobody on, doorman scales the server back to zero.
+
+**Design choices**
+
+- **Never two servers on one world.** Scaling to zero and back can start a new pod while the old one is still saving. Doorman waits until the old pod is gone before it starts another.
+- **It stays up when unsure.** Before it sleeps, doorman also asks Minecraft how many players are on. If the answer is missing or unclear, the server stays up and the log says why.
+- **Looking doesn't wake it.** Refreshing the server list gets an "Asleep" message. Only a real join starts the server.
+- **Very few permissions.** Its Kubernetes role can read and change the size of one deployment, and list pods in one namespace. Nothing else.
+- **No client library.** It makes three kinds of Kubernetes API calls, so it uses the standard library instead of a large dependency.
+
+**Known limits**
+
+- The first player to join a sleeping server has to join twice.
+- All players connect through doorman, so restarting it disconnects everyone.
+
+**Test it**
+
+```
+cd doorman
+go test ./...
+```
+
+`test.yaml` deploys doorman with a throwaway Minecraft server on port 25566, so changes can be tried without touching the real world.
+
+**Deploy it**
+
+The Minecraft server below has to be deployed first. The image is loaded by hand onto `cp1`.
+
+```
+cd doorman
+docker build -t doorman:0.1.1 .
+docker save doorman:0.1.1 | ssh <user>@<cp1> sudo k3s ctr images import -
+kubectl apply -f doorman.yaml
+```
+
+### [gamewatch](gamewatch): one page for my games
+
+A Go service that shows who is on the Minecraft server and reviews my recent Chess.com games move by move, with accuracy scores, an evaluation graph, and the better move for each mistake.
+
+**Design choices**
+
+- **One goroutine per game.** Chess and Minecraft are checked on separate timers, so a slow or broken one doesn't hold up the other.
+- **A pool of Stockfish workers.** Each worker owns one Stockfish process and takes positions from a shared channel. If Stockfish crashes or hangs, the worker starts a new one and tries again.
+- **Reviews are saved with a version number.** Finished games are not analyzed twice, and results from an older format are redone instead of crashing the program.
+- **It never wakes the server.** It asks doorman who is on, so checking the page is free.
+
+**Known limits**
+
+- Move ratings and accuracy use public formulas, so they won't match Chess.com exactly.
+- The page has no password, so it is only meant for a trusted home network.
+
+**Deploy it**
+
+```
+cd gamewatch
+docker build -t gamewatch:0.1.0 .
+docker save gamewatch:0.1.0 | ssh <user>@<cp1> sudo k3s ctr images import -
+
+cp gamewatch.example.yaml gamewatch.yaml
+```
+
+Put your Chess.com username in `gamewatch.yaml`, then:
+
+```
+kubectl apply -f gamewatch.yaml
+```
+
+The page is then at `http://<any node IP>:8090`.
 
 ### [wol](wol): turn my PC on and off from my phone
 
@@ -85,9 +171,10 @@ A vanilla Minecraft server for a few players, using the [itzg/minecraft-server](
 
 **Design choices**
 
+- **Players come in through doorman.** The service is only reachable inside the cluster, so the server can be turned off without players losing the address.
 - **One copy, never two.** Two servers writing to the same world could corrupt it, so there is one replica and the `Recreate` strategy stops the old pod before starting a new one.
 - **The world outlives the pod.** It is stored on a persistent volume, so restarts and upgrades keep it.
-- **Backups run beside the server.** A second container in the pod backs up the world every 24 hours and deletes backups older than 7 days. It can read the world but not change it.
+- **Backups run beside the server.** A second container in the pod backs up the world 2 minutes after each start and every 24 hours after that. It keeps at most 10 backups, for up to 7 days. It can read the world but not change it.
 - **Time to start and stop.** A startup probe allows up to 10 minutes to boot before the liveness probe takes over. The server gets 90 seconds to save before it is stopped.
 - **Memory with headroom.** Java gets 4 GB and the container limit is 5 GB, because Java also uses memory outside its heap.
 
