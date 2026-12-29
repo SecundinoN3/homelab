@@ -141,6 +141,8 @@ spec:
               value: 24h
             - name: PRUNE_BACKUPS_DAYS
               value: "7"
+            - name: PRUNE_BACKUPS_COUNT
+              value: "10"
           resources:
             requests:
               cpu: 10m
@@ -171,7 +173,7 @@ metadata:
   name: minecraft
   namespace: minecraft
 spec:
-  type: LoadBalancer
+  type: ClusterIP
   selector:
     app: minecraft
   ports:
