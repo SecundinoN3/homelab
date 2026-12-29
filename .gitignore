@@ -6,3 +6,7 @@ wol/wol.yaml
 wol/wol
 *.exe
 *.tar
+gamewatch/games.json
+gamewatch/games.json.tmp
+gamewatch/gamewatch
+gamewatch/gamewatch.yaml
